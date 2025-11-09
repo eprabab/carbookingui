@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Riaan Travels | Nilgiris Taxi & Tourist Guide</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+        <link rel="stylesheet" href="styles.css">
+    
+        <!-- Google Maps Places API (Updated to work with gmp-place-autocomplete) -->
+<!-- Google Maps Places API (New widget, fixed event) -->
+<script>
+    // Called by Google because of ?callback=initGoogleMaps
+    window.initGoogleMaps = function () {
+      console.log("✅ Google Maps API loaded");
+      if (typeof window._initGoogleMapsImpl === "function") {
+        window._initGoogleMapsImpl();
+      }
+      // keep your old behaviour
+      window.dispatchEvent(new Event("google-maps-ready"));
+    };
+  
+    // our real setup
+    window._initGoogleMapsImpl = function () {
+      if (!window.google || !google.maps || !google.maps.places) {
+        console.error("❌ Google Maps Places API not available");
+        return;
+      }
+  
+      console.log("🚗 Wiring PlaceAutocompleteElement (new API)…");
+  
+      // ids we care about
+      const ids = ["pickup", "dropoff-fleet", "pickup-attraction"];
+  
+      ids.forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+  
+        // If Google upgraded this to the new web component, it will fire **gmp-select**
+        // We must fetch the actual place to get address + location.
+        el.addEventListener("gmp-select", async (event) => {
+          let place = event.place || null;
+  
+          // if we only got a prediction, turn it into a Place
+          if (!place && event.placePrediction) {
+            const prediction = event.placePrediction;
+            const p = await prediction.toPlace();
+            // we must tell Google which fields we want
+            await p.fetchFields({
+              fields: ["displayName", "formattedAddress", "location"],
+            });
+            place = p;
+          }
+  
+          if (!place) {
+            console.warn("⚠️ gmp-select fired but no place found for", id);
+            return;
+          }
+  
+          // now we have a proper place object
+          const text =
+            place.formattedAddress ||
+            place.displayName ||
+            el.value ||
+            "";
+  
+          el.dataset.placeValue = text;
+          
+          // Extract coordinates properly - lat/lng are methods, not properties
+          let lat = null;
+          let lng = null;
+          
+          if (place.location) {
+            try {
+              // Handle different location formats
+              if (typeof place.location.lat === 'function') {
+                lat = place.location.lat();
+                lng = place.location.lng();
+              } else if (typeof place.location.lat === 'number') {
+                lat = place.location.lat;
+                lng = place.location.lng;
+              } else if (place.location.latitude !== undefined && place.location.longitude !== undefined) {
+                lat = place.location.latitude;
+                lng = place.location.longitude;
+              }
+            } catch (e) {
+              console.warn('Error extracting coordinates:', e);
+            }
+          }
+          
+          if (lat !== null && lng !== null && !isNaN(lat) && !isNaN(lng)) {
+            el.dataset.lat = lat.toString();
+            el.dataset.lng = lng.toString();
+            console.log("📍 saved for", id, "→", el.dataset.placeValue, "coords:", lat, lng);
+          } else {
+            console.warn("⚠ Could not extract coordinates for", id);
+          }
+        });
+      });
+    };
+  </script>
+  
+  <!-- load maps (keep your key) -->
+  <script
+    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyC7wZ8DPJ-ZHpj6ib23iaAAdk0jvyrwIxk&libraries=places&callback=initGoogleMaps"
+    async
+    defer
+  ></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      console.log("🚀 Waiting for <gmp-place-autocomplete> upgrades…");
+    
+      const syncDataset = (el, place) => {
+        if (!el || !place) return;
+        el.dataset.placeValue =
+          place.formattedAddress ||
+          place.displayName ||
+          place.text ||
+          "";
+        
+        // Extract coordinates properly - lat/lng are methods, not properties
+        let lat = null;
+        let lng = null;
+        
+        if (place.location) {
+          try {
+            // Handle different location formats
+            if (typeof place.location.lat === 'function') {
+              lat = place.location.lat();
+              lng = place.location.lng();
+            } else if (typeof place.location.lat === 'number') {
+              lat = place.location.lat;
+              lng = place.location.lng;
+            } else if (place.location.latitude !== undefined && place.location.longitude !== undefined) {
+              lat = place.location.latitude;
+              lng = place.location.longitude;
+            }
+          } catch (e) {
+            console.warn('Error extracting coordinates in syncDataset:', e);
+          }
+        }
+        
+        if (lat !== null && lng !== null && !isNaN(lat) && !isNaN(lng)) {
+          el.dataset.lat = lat.toString();
+          el.dataset.lng = lng.toString();
+          console.log("📍 Saved place for", el.id, "→", el.dataset.placeValue, "coords:", lat, lng);
+        } else {
+          console.warn("⚠ Could not extract coordinates for", el.id);
+        }
+      };
+    
+      const attach = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+    
+        // The new web component emits gmp-select
+        el.addEventListener("gmp-select", async (event) => {
+          const prediction = event.placePrediction;
+          if (!prediction) return;
+    
+          const place = await prediction.toPlace();
+          await place.fetchFields({
+            fields: ["displayName", "formattedAddress", "location"],
+          });
+    
+          syncDataset(el, place);
+        });
+      };
+    
+      attach("pickup");
+      attach("dropoff-fleet");
+    });
+    </script>
+  
+    </head>
+<body class="text-gray-800">
+
+    <!-- Success/Error Message Modal -->
+    <div id="message-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden transition-opacity duration-300 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen p-4 py-8">
+            <div class="modal-content-area bg-white rounded-xl shadow-2xl p-6 md:p-8 w-full max-w-4xl max-h-[90vh] transform transition-all duration-300 scale-95 opacity-0 overflow-y-auto relative" id="modal-content">
+                <button onclick="closeModal()" class="absolute top-4 right-4 text-gray-500 hover:text-gray-800 transition z-10 bg-white rounded-full p-1 shadow-md">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+                <h3 id="modal-title" class="text-2xl font-bold mb-4 text-primary-blue pr-8">Request Sent!</h3>
+                <div id="modal-body" class="text-gray-600 mb-6"></div>
+                <button onclick="closeModal()" class="w-full btn-primary text-white py-3 rounded-lg font-semibold shadow-lg hover:shadow-xl mt-4">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Itinerary Result Modal -->
+    <div id="itinerary-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen p-4">
+            <div class="modal-content-area bg-white rounded-xl shadow-2xl p-6 md:p-10 w-full max-w-2xl max-h-[95vh] transform transition-all duration-300 scale-95 opacity-0 overflow-y-auto" id="itinerary-modal-content">
+                <button onclick="closeItineraryModal()" class="absolute top-4 right-4 text-gray-500 hover:text-gray-800 transition z-10">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+                <div id="itinerary-result" class="prose max-w-none">
+                    <h2 class="text-3xl font-extrabold text-primary-blue mb-4">Your Custom Nilgiris Itinerary ✨</h2>
+                    <div id="itinerary-content" class="text-gray-700">
+                        <!-- Itinerary text will be inserted here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sticky Navigation Bar with Colorful Gradient -->
+    <header class="sticky top-0 z-40">
+        <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <!-- Logo/Branding -->
+                <a href="#hero" class="flex-shrink-0">
+                    <span class="text-2xl font-bold" style="background-image: linear-gradient(to right, #0066FF, #00FF88, #FFD700); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;">Riaan Travels</span>
+                </a>
+
+                <!-- Desktop Navigation -->
+                <div class="hidden md:flex space-x-8">
+                    <a href="#hero" class="font-medium transition duration-150">Home</a>
+                    <a href="#about" class="font-medium transition duration-150">About</a>
+                    <a href="#attractions" class="font-medium transition duration-150">Attractions</a>
+                    <a href="#fleet" class="font-medium transition duration-150">Fleet</a>
+                    <a href="#packages" class="font-medium transition duration-150">Packages</a>
+                    <a href="#feedback" class="font-medium transition duration-150">Feedback</a>
+                    <a href="#faq" class="font-medium transition duration-150">FAQ</a>
+                </div>
+
+                <!-- Mobile Menu Button -->
+                <button id="menu-button" onclick="toggleMenu()" class="md:hidden p-2 rounded-lg text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-primary-blue" aria-label="Toggle menu">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                </button>
+            </div>
+        </nav>
+
+        <!-- Mobile Menu Overlay -->
+        <div id="mobile-menu" class="hidden md:hidden absolute w-full shadow-lg py-2 transition-all duration-300" style="background: linear-gradient(180deg, #0a0e27 0%, #1a1f3a 100%);">
+            <a href="#hero" onclick="closeMenu()" class="mobile-menu-item block px-4 py-2">Home</a>
+            <a href="#about" onclick="closeMenu()" class="mobile-menu-item block px-4 py-2">About</a>
+            <a href="#attractions" onclick="closeMenu()" class="mobile-menu-item block px-4 py-2">Attractions</a>
+            <a href="#fleet" onclick="closeMenu()" class="mobile-menu-item block px-4 py-2">Fleet</a>
+            <a href="#packages" onclick="closeMenu()" class="mobile-menu-item block px-4 py-2">Packages</a>
+            <a href="#feedback" onclick="closeMenu()" class="mobile-menu-item block px-4 py-2">Feedback</a>
+            <a href="#faq" onclick="closeMenu()" class="mobile-menu-item block px-4 py-2">FAQ</a>
+        </div>
+    </header>
+
+    <!-- 1. Hero Section & Booking Form -->
+    <section id="hero" class="relative bg-main-section overflow-hidden pt-12 sm:pt-16 md:pt-24 pb-16 sm:pb-20 md:pb-24 lg:pb-32 max-w-7xl mx-auto mt-4 sm:mt-6 shadow-2xl rounded-xl">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="lg:grid lg:grid-cols-12 lg:gap-12">
+                <!-- Hero Content -->
+                <div class="col-span-12 lg:col-span-7">
+                    <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight mb-6">
+                        Discover Nilgiris 
+                    </h1>
+                    
+                    <!-- Nilgiris Image Slideshow -->
+                    <div class="hero-slideshow mb-6">
+                        <img src="ooty/p1.jpeg" alt="Nilgiris Tea Gardens" class="active" onload="this.classList.add('loaded')" loading="lazy">
+                        <img src="ooty/p2.jpeg" alt="Nilgiris Lake" onload="this.classList.add('loaded')" loading="lazy">
+                        <img src="ooty/p3.jpeg" alt="Nilgiris Mountains" onload="this.classList.add('loaded')" loading="lazy">
+                        <img src="ooty/p4.jpeg" alt="Nilgiris Hills" onload="this.classList.add('loaded')" loading="lazy">
+                        <img src="ooty/p5.avif" alt="Nilgiris Scenic View" onload="this.classList.add('loaded')" loading="lazy">
+                        <button class="hero-slideshow-nav prev" onclick="changeSlide(-1)">‹</button>
+                        <button class="hero-slideshow-nav next" onclick="changeSlide(1)">›</button>
+                        <div class="hero-slideshow-dots">
+                            <span class="hero-slideshow-dot active" onclick="currentHeroSlide(0)"></span>
+                            <span class="hero-slideshow-dot" onclick="currentHeroSlide(1)"></span>
+                            <span class="hero-slideshow-dot" onclick="currentHeroSlide(2)"></span>
+                            <span class="hero-slideshow-dot" onclick="currentHeroSlide(3)"></span>
+                            <span class="hero-slideshow-dot" onclick="currentHeroSlide(4)"></span>
+                        </div>
+                    </div>
+                    
+                    <p class="text-base sm:text-lg md:text-xl text-gray-700 mb-6 sm:mb-8 md:mb-10 max-w-lg">
+                        Your trusted partner for comfortable, reliable taxi services and personalized tour packages in the Queen of Hills.
+                    </p>
+                    <div class="flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-4 md:space-x-6">
+                        <a href="#fleet" class="btn-primary text-white py-2.5 sm:py-3 px-6 sm:px-8 rounded-full text-base sm:text-lg font-semibold shadow-lg hover:shadow-xl text-center">
+                            Explore Fleet & Prices
+                        </a>
+                        <a href="#packages" class="btn-secondary text-center py-2.5 sm:py-3">
+                            View Tour Packages
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Booking Form (ID for direct navigation) -->
+                <div id="booking" class="col-span-12 lg:col-span-5 mt-8 sm:mt-12 lg:mt-0 scroll-mt-20">
+                    <div class="bg-card-light p-3 sm:p-4 md:p-5 rounded-2xl shadow-2xl transform hover:shadow-3xl transition duration-300 border-t-4 border-primary-blue hover:border-primary-green">
+                        <h2 class="text-lg sm:text-xl md:text-2xl font-bold mb-3 sm:mb-4 text-gray-900">Book Your Ride Now</h2>
+                        
+                        <!-- Tabs Navigation -->
+                        <div class="booking-tabs">
+                            <button class="booking-tab active" onclick="switchBookingTab('fleet')" id="tab-fleet">
+                                🚗 Fleet Booking
+                            </button>
+                            <button class="booking-tab" onclick="switchBookingTab('attraction')" id="tab-attraction">
+                                🏞️ Attraction Booking
+                            </button>
+                        </div>
+                        
+                        <form id="booking-form" onsubmit="handleBooking(event)" novalidate>
+                            <!-- Vehicle/Attraction Selection (Auto-filled from fleet/attractions) -->
+                            <div id="booking-context" class="mb-3 p-2 bg-blue-50 border border-blue-200 rounded-lg hidden">
+                                <p class="text-sm text-blue-800">
+                                    <span id="booking-context-text"></span>
+                                </p>
+                            </div>
+                            
+                            <!-- Vehicle Type (Hidden, auto-filled) -->
+                            <input type="hidden" id="vehicle-type" value="">
+                            <input type="hidden" id="attraction-name" value="">
+                            
+                            <!-- Fleet Booking Tab Content -->
+                            <div id="tab-content-fleet" class="booking-tab-content active">
+                            <!-- Location Inputs -->
+                            <label for="pickup" class="block text-sm font-medium text-gray-700 mb-1">Pickup Location</label>
+                            <div class="relative mb-4">
+                                <input type="text" id="pickup" required placeholder="e.g., Bus Stand / Hotel Name / Any Location" 
+                                    class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue"
+                                    oninput="showLocationSuggestions(this, 'pickup-suggestions')"
+                                    onfocus="showLocationSuggestions(this, 'pickup-suggestions')"
+                                    onblur="setTimeout(() => hideLocationSuggestions('pickup-suggestions'), 200)">
+                                <div id="pickup-suggestions" class="autocomplete-suggestions"></div>
+                            </div>
+                            <label for="dropoff-fleet" class="block text-sm font-medium text-gray-700 mb-1">Drop-off Destination</label>
+                            <input type="text" id="dropoff-fleet" required placeholder="e.g., Coonoor / Mysore / Any Destination" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 mb-4 focus:border-primary-blue focus:ring-primary-blue">
+
+                            <!-- Vehicle Selection -->
+                                <div class="mb-4 form-field">
+                                    <label for="vehicle-select" class="block text-sm font-medium text-gray-700">
+                                        Vehicle Type
+                                        <span class="tooltip">
+                                            <span class="tooltip-icon">?</span>
+                                            <span class="tooltiptext">Select the vehicle type based on your group size and comfort preference</span>
+                                        </span>
+                                    </label>
+                                    <select id="vehicle-select" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue">
+                                        <option value="">Select Vehicle Type</option>
+                                        <option value="Compact Sedan" data-price="1800">Compact Sedan (Up to 4 passengers)</option>
+                                        <option value="Comfort SUV/MUV" data-price="2400">Comfort SUV/MUV (Up to 7 passengers)</option>
+                                        <option value="Premium SUV" data-price="3300">Premium SUV (Up to 7 passengers)</option>
+                                        <option value="Tempo Traveller" data-price="5200">Tempo Traveller (Up to 15 passengers)</option>
+                                    </select>
+                                    <span class="error-message">Please select a vehicle type</span>
+                                    <svg class="success-icon w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                    </svg>
+                                </div>
+                                
+                            <!-- Date, Time, Passengers -->
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                                <div>
+                                        <label for="date-fleet" class="block text-sm font-medium text-gray-700">Date</label>
+                                        <input type="date" id="date-fleet" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue">
+                                </div>
+                                <div>
+                                        <label for="time-fleet" class="block text-sm font-medium text-gray-700">Time</label>
+                                        <input type="time" id="time-fleet" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue">
+                                </div>
+                                <div>
+                                        <label for="passengers-fleet" class="block text-sm font-medium text-gray-700">Passengers</label>
+                                        <input type="number" id="passengers-fleet" min="1" max="15" value="4" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue">
+                                </div>
+                            </div>
+                            </div>
+                            
+                            <!-- Attraction Booking Tab Content -->
+                            <div id="tab-content-attraction" class="booking-tab-content">
+                                <!-- Location Inputs -->
+                                <label for="pickup-attraction" class="block text-sm font-medium text-gray-700 mb-1">Pickup Location</label>
+                                <div class="relative mb-4">
+                                    <input type="text" id="pickup-attraction" required placeholder="e.g., Bus Stand / Hotel Name / Any Location" 
+                                        class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue"
+                                        oninput="showLocationSuggestions(this, 'pickup-attraction-suggestions')"
+                                        onfocus="showLocationSuggestions(this, 'pickup-attraction-suggestions')"
+                                        onblur="setTimeout(() => hideLocationSuggestions('pickup-attraction-suggestions'), 200)">
+                                    <div id="pickup-attraction-suggestions" class="autocomplete-suggestions"></div>
+                                </div>
+                                <label for="dropoff-attraction" class="block text-sm font-medium text-gray-700 mb-1">Attraction Destination</label>
+                                <select id="dropoff-attraction" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 mb-4 focus:border-primary-blue focus:ring-primary-blue">
+                                    <option value="">Select Attraction</option>
+                                </select>
+
+                                <!-- Vehicle Selection for Attraction -->
+                                <div class="mb-4 form-field">
+                                    <label for="vehicle-select-attraction" class="block text-sm font-medium text-gray-700">
+                                        Vehicle Type
+                                        <span class="tooltip">
+                                            <span class="tooltip-icon">?</span>
+                                            <span class="tooltiptext">Select the vehicle type based on your group size and comfort preference</span>
+                                        </span>
+                                    </label>
+                                    <select id="vehicle-select-attraction" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue">
+                                        <option value="">Select Vehicle Type</option>
+                                        <option value="Compact Sedan" data-price="1800">Compact Sedan (Up to 4 passengers)</option>
+                                        <option value="Comfort SUV/MUV" data-price="2400">Comfort SUV/MUV (Up to 7 passengers)</option>
+                                        <option value="Premium SUV" data-price="3300">Premium SUV (Up to 7 passengers)</option>
+                                        <option value="Tempo Traveller" data-price="5200">Tempo Traveller (Up to 15 passengers)</option>
+                                    </select>
+                                    <span class="error-message">Please select a vehicle type</span>
+                                    <svg class="success-icon w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                    </svg>
+                                </div>
+                                
+                                <!-- Date, Time, Passengers -->
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                                    <div>
+                                        <label for="date-attraction" class="block text-sm font-medium text-gray-700">Date</label>
+                                        <input type="date" id="date-attraction" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue">
+                                    </div>
+                                    <div>
+                                        <label for="time-attraction" class="block text-sm font-medium text-gray-700">Time</label>
+                                        <input type="time" id="time-attraction" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue">
+                                    </div>
+                                    <div>
+                                        <label for="passengers-attraction" class="block text-sm font-medium text-gray-700">Passengers</label>
+                                        <input type="number" id="passengers-attraction" min="1" max="15" value="4" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-2.5 focus:border-primary-blue focus:ring-primary-blue">
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Submit Button (Shared) -->
+                            <button type="submit" id="submit-booking-btn" class="w-full btn-primary text-white py-2.5 rounded-xl text-base font-bold shadow-lg hover:shadow-xl">
+                                Confirm & Get Quote
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. About Section -->
+    <section id="about" class="py-12 sm:py-16 md:py-20 lg:py-32 bg-main-section max-w-7xl mx-auto mt-4 sm:mt-6 shadow-2xl rounded-xl scroll-mt-20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-8 sm:mb-12 md:mb-16">
+                <h2 class="text-xs sm:text-sm text-primary-blue font-semibold tracking-wide uppercase">Our Story</h2>
+                <p class="mt-2 text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extrabold text-gray-900">
+                    The Riaan Travels Promise
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
+                <!-- Mission -->
+                <div class="p-8 bg-card-light rounded-2xl shadow-lg border-t-4 border-primary-green mb-8 lg:mb-0 hover:border-primary-blue transition-all duration-300 group relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-primary-green/10 to-primary-blue/10 rounded-full blur-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+                    <div class="relative z-10">
+                        <div class="w-16 h-16 rounded-2xl flex items-center justify-center mb-6 shadow-lg group-hover:scale-110 transition-transform duration-300" style="background: linear-gradient(135deg, #00FF88, #0066FF);">
+                            <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.275a1.868 1.868 0 010 2.646L13.204 18.275a1.868 1.868 0 01-2.646 0L3.382 11.646a1.868 1.868 0 010-2.646 1.868 1.868 0 012.646 0l4.996 4.996 2.05-2.05a1.868 1.868 0 012.646 0z"></path></svg>
+                        </div>
+                        <h3 class="text-2xl font-bold text-gray-900 mb-4">
+                        Our Mission
+                    </h3>
+                        <p class="text-gray-700 leading-relaxed">
+                            To provide every visitor to the Nilgiris with a seamless, safe, and memorable travel experience. We believe your journey should be as beautiful as the destination itself. We offer transparent pricing and reliable service, 24/7.
+                    </p>
+                    </div>
+                </div>
+
+                <!-- History -->
+                <div class="p-8 bg-card-light rounded-2xl shadow-lg border-t-4 border-primary-blue mb-8 lg:mb-0 hover:border-primary-green transition-all duration-300 group relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-primary-blue/10 to-primary-green/10 rounded-full blur-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+                    <div class="relative z-10">
+                        <div class="w-16 h-16 rounded-2xl flex items-center justify-center mb-6 shadow-lg group-hover:scale-110 transition-transform duration-300" style="background: linear-gradient(135deg, #0066FF, #00FF88);">
+                            <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </div>
+                        <h3 class="text-2xl font-bold text-gray-900 mb-4">
+                            Your Trusted Partner
+                    </h3>
+                        <p class="text-gray-700 leading-relaxed">
+                            Riaan Travels is your new, reliable partner for exploring the Nilgiris district. We bring fresh energy, modern vehicles, and a commitment to honest, transparent service. Our local expertise ensures you discover the best of what the Queen of Hills has to offer.
+                    </p>
+                    </div>
+                </div>
+
+                <!-- Contact Details -->
+                <div class="p-8 bg-card-light rounded-2xl shadow-lg border-t-4 border-accent-yellow hover:border-accent-orange transition-all duration-300 group relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-accent-yellow/10 to-accent-orange/10 rounded-full blur-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+                    <div class="relative z-10">
+                        <div class="w-16 h-16 rounded-2xl flex items-center justify-center mb-6 shadow-lg group-hover:scale-110 transition-transform duration-300" style="background: linear-gradient(135deg, #FFD700, #FF4500);">
+                            <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.072 1.035a11.114 11.114 0 004.47 4.47l1.035-2.072a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.948V19a2 2 0 01-2 2h-11a2 2 0 01-2-2v-11z"></path></svg>
+                        </div>
+                        <h3 class="text-2xl font-bold text-gray-900 mb-6">
+                        Get in Touch
+                    </h3>
+                        <div class="space-y-4">
+                            <div class="flex items-start">
+                                <svg class="w-5 h-5 text-primary-blue mt-1 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.072 1.035a11.114 11.114 0 004.47 4.47l1.035-2.072a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.948V19a2 2 0 01-2 2h-11a2 2 0 01-2-2v-11z"></path></svg>
+                                <div>
+                                    <p class="text-sm font-semibold text-gray-600 mb-1">Phone (24/7)</p>
+                                    <a href="tel:+919876543210" class="text-primary-blue hover:text-primary-green font-medium transition-colors">+91 9876 543 210</a>
+                                </div>
+                            </div>
+                            <div class="flex items-start">
+                                <svg class="w-5 h-5 text-primary-blue mt-1 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                                <div>
+                                    <p class="text-sm font-semibold text-gray-600 mb-1">Email</p>
+                                    <a href="mailto:info@riaantravels.in" class="text-primary-blue hover:text-primary-green font-medium transition-colors break-all">info@riaantravels.in</a>
+                                </div>
+                            </div>
+                            <div class="flex items-start pt-2 border-t border-gray-200">
+                                <svg class="w-5 h-5 text-primary-blue mt-1 mr-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                <div>
+                                    <p class="text-sm font-semibold text-gray-600 mb-1">Office Hours</p>
+                                    <p class="text-gray-700">9:00 AM - 6:00 PM (IST)</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 3. Attractions Section -->
+    <section id="attractions" class="py-12 sm:py-16 md:py-20 lg:py-32 bg-alt-section max-w-7xl mx-auto mt-4 sm:mt-6 shadow-2xl rounded-xl scroll-mt-20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-8 sm:mb-12 md:mb-16">
+                <h2 class="text-xs sm:text-sm text-primary-blue font-semibold tracking-wide uppercase">Must-Visit</h2>
+                <p class="mt-2 text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extrabold text-gray-900">
+                    Top Nilgiris Tourist Spots
+                </p>
+                <p class="mt-3 sm:mt-4 text-sm sm:text-base md:text-xl text-gray-700 px-4">
+                    Book a dedicated car to visit these beautiful destinations at your own pace.
+                    </p>
+                </div>
+            
+            <!-- Search Bar for Attractions -->
+            <div class="search-container max-w-2xl mx-auto mb-6 sm:mb-8 px-4">
+                <div class="relative">
+                    <input 
+                        type="text" 
+                        id="attraction-search" 
+                        placeholder="Search attractions by name..." 
+                        class="search-input"
+                        oninput="filterAttractions(this.value)"
+                        onkeydown="handleSearchKeydown(event)"
+                    >
+                    <svg class="search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                    </svg>
+                    <button class="search-clear" onclick="clearAttractionSearch()" aria-label="Clear search">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+                <div id="search-results-count" class="text-sm text-gray-500 mt-2 text-center hidden"></div>
+            </div>
+
+            <div id="attractions-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+                <!-- Content generated by JS -->
+            </div>
+        </div>
+    </section>
+
+    <!-- 4. Fleet Section -->
+    <section id="fleet" class="py-12 sm:py-16 md:py-20 lg:py-32 bg-main-section max-w-7xl mx-auto mt-4 sm:mt-6 shadow-2xl rounded-xl scroll-mt-20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-8 sm:mb-12 md:mb-16">
+                <div class="inline-block mb-3 sm:mb-4">
+                    <span class="text-xs sm:text-sm font-semibold tracking-wide uppercase px-3 sm:px-4 py-1.5 sm:py-2 rounded-full" style="background: linear-gradient(135deg, rgba(0, 102, 255, 0.1), rgba(0, 255, 136, 0.1)); color: var(--primary-blue);">
+                        Our Vehicles
+                    </span>
+                </div>
+                <h2 class="mt-3 sm:mt-4 text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extrabold text-gray-900 mb-3 sm:mb-4">
+                    Choose Your Perfect Ride
+                </h2>
+                <p class="mt-2 text-base sm:text-lg md:text-xl text-gray-600 max-w-2xl mx-auto px-4">
+                    Comfortable, clean, and reliable options for every group size. All vehicles are well-maintained and driven by experienced local drivers.
+                </p>
+            </div>
+
+            <div id="fleet-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+                <!-- Content generated by JS -->
+            </div>
+            
+            <!-- Vehicle Recommendation Tool -->
+            <div class="mt-16 bg-card-light p-8 rounded-2xl shadow-xl border-l-8 border-primary-blue hover:border-primary-green max-w-4xl mx-auto transition-all duration-300">
+                <h3 class="text-3xl font-bold text-gray-900 mb-4 flex items-center">
+                    🚗 Find Your Perfect Vehicle
+                </h3>
+                <p class="text-gray-700 mb-6">
+                    Not sure which vehicle suits your needs? Let us recommend the best option based on your group size and requirements!
+                </p>
+                <form id="vehicle-recommendation-form" onsubmit="generateVehicleRecommendation(event)" class="space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label for="recommend-group-size" class="block text-sm font-medium text-gray-700">Group Size (People)</label>
+                            <input type="number" id="recommend-group-size" min="1" max="15" value="4" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue">
+                        </div>
+                        <div>
+                            <label for="recommend-luggage" class="block text-sm font-medium text-gray-700">Luggage</label>
+                            <select id="recommend-luggage" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue">
+                                <option value="light" selected>Light (1-2 Small Bags)</option>
+                                <option value="medium">Medium (3-4 Medium Bags)</option>
+                                <option value="heavy">Heavy (5+ Large Bags)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="recommend-trip-type" class="block text-sm font-medium text-gray-700">Trip Type</label>
+                            <select id="recommend-trip-type" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue">
+                                <option value="local" selected>Local Sightseeing</option>
+                                <option value="intercity">Intercity Travel</option>
+                                <option value="luxury">Luxury Tour</option>
+                                <option value="group">Group Excursion</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="submit" id="recommend-btn" class="w-full btn-primary text-white py-3 rounded-xl text-lg font-bold shadow-lg hover:shadow-xl">
+                        Get Vehicle Recommendation ✨
+                    </button>
+                    <div id="recommendation-loading" class="text-center text-primary-blue font-medium hidden">
+                        <span class="animate-pulse">Finding your perfect match... please wait.</span>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- 5. Packages Section -->
+    <section id="packages" class="py-12 sm:py-16 md:py-20 lg:py-32 bg-alt-section max-w-7xl mx-auto mt-4 sm:mt-6 shadow-2xl rounded-xl scroll-mt-20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-16">
+                <h2 class="text-base text-primary-blue font-semibold tracking-wide uppercase">Explore Nilgiris</h2>
+                <p class="mt-2 text-4xl font-extrabold text-gray-900 sm:text-5xl">
+                    Curated Tour Packages
+                </p>
+                <p class="mt-4 text-xl text-gray-700">
+                    Hassle-free itineraries designed to show you the best of the Nilgiris district.
+                </p>
+            </div>
+
+            <div id="packages-container" class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <!-- Content generated by JS -->
+            </div>
+             <!-- Custom Itinerary Generator Card -->
+            <div class="mt-16 bg-card-light p-8 rounded-2xl shadow-xl border-l-8 border-primary-blue hover:border-primary-green max-w-4xl mx-auto transition-all duration-300">
+                <h3 class="text-3xl font-bold text-gray-900 mb-4 flex items-center">
+                    ✨ Generate a Custom Trip Plan
+                </h3>
+                <p class="text-gray-700 mb-6">
+                    Let our travel AI craft a unique, detailed itinerary based on your group size and interests!
+                </p>
+                <form id="itinerary-form" onsubmit="generateItinerary(event)" class="space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label for="trip-duration" class="block text-sm font-medium text-gray-700">Duration (Days)</label>
+                            <select id="trip-duration" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue">
+                                <option value="1">1 Day (Local)</option>
+                                <option value="2" selected>2 Days (Nilgiris Explorer)</option>
+                                <option value="3">3 Days (Nilgiri Explorer)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="group-size" class="block text-sm font-medium text-gray-700">Group Size (Pax)</label>
+                            <input type="number" id="group-size" min="1" max="15" value="4" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue">
+                        </div>
+                        <div>
+                            <label for="trip-interest" class="block text-sm font-medium text-gray-700">Primary Interest</label>
+                            <select id="trip-interest" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue">
+                                <option value="Nature & Views" selected>Nature & Views</option>
+                                <option value="History & Tea">History & Tea</option>
+                                <option value="Adventure & Photography">Adventure & Photography</option>
+                                <option value="Relaxation & Gardens">Relaxation & Gardens</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="submit" id="generate-btn" class="w-full btn-primary text-white py-3 rounded-xl text-lg font-bold shadow-lg hover:shadow-xl">
+                        Generate Personalized Itinerary ✨
+                    </button>
+                    <div id="itinerary-loading" class="text-center text-primary-blue font-medium hidden">
+                        <span class="animate-pulse">Crafting your perfect route... please wait.</span>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- 6. Feedback Section -->
+    <section id="feedback" class="py-12 sm:py-16 md:py-20 lg:py-32 bg-alt-section max-w-7xl mx-auto mt-4 sm:mt-6 shadow-2xl rounded-xl scroll-mt-20">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-8 sm:mb-12 md:mb-16">
+                <h2 class="text-xs sm:text-sm text-primary-blue font-semibold tracking-wide uppercase">Share Your Experience</h2>
+                <p class="mt-2 text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extrabold text-gray-900">
+                    We Value Your Feedback
+                </p>
+                <div class="mt-4 mb-6 p-4 bg-blue-50 border-l-4 border-primary-blue rounded-lg max-w-2xl mx-auto">
+                    <p class="text-sm sm:text-base text-gray-700 leading-relaxed">
+                        <strong>We're New & Growing!</strong> Riaan Travels is a new service, and we're constantly working to improve. Your feedback helps us serve you better and make your Nilgiris experience truly memorable. Every suggestion matters!
+                    </p>
+                </div>
+                <p class="mt-3 sm:mt-4 text-sm sm:text-base md:text-lg text-gray-600 px-4">
+                    Share your experience, suggestions, or any feedback to help us improve
+                </p>
+            </div>
+
+            <div class="bg-card-light rounded-2xl shadow-xl p-6 sm:p-8">
+                <form id="feedback-form" onsubmit="handleFeedback(event)" class="space-y-6">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        <div class="form-field">
+                            <label for="feedback-name" class="block text-sm font-medium text-gray-700 mb-2">Your Name</label>
+                            <input 
+                                type="text" 
+                                id="feedback-name" 
+                                required 
+                                placeholder="Enter your name"
+                                class="w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue"
+                            >
+                            <span class="error-message">Please enter your name</span>
+                        </div>
+                        <div class="form-field">
+                            <label for="feedback-email" class="block text-sm font-medium text-gray-700 mb-2">Email / Phone</label>
+                            <input 
+                                type="text" 
+                                id="feedback-email" 
+                                required 
+                                placeholder="Email or phone number"
+                                class="w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue"
+                            >
+                            <span class="error-message">Please enter your contact</span>
+                        </div>
+                    </div>
+                    
+                    <div class="form-field">
+                        <label for="feedback-rating" class="block text-sm font-medium text-gray-700 mb-2">Rating</label>
+                        <div class="flex items-center space-x-2" id="rating-stars">
+                            <input type="radio" name="rating" value="5" id="star5" class="hidden">
+                            <label for="star5" class="text-3xl cursor-pointer text-gray-300 hover:text-yellow-400 transition-colors" onclick="setRating(5)">★</label>
+                            <input type="radio" name="rating" value="4" id="star4" class="hidden">
+                            <label for="star4" class="text-3xl cursor-pointer text-gray-300 hover:text-yellow-400 transition-colors" onclick="setRating(4)">★</label>
+                            <input type="radio" name="rating" value="3" id="star3" class="hidden">
+                            <label for="star3" class="text-3xl cursor-pointer text-gray-300 hover:text-yellow-400 transition-colors" onclick="setRating(3)">★</label>
+                            <input type="radio" name="rating" value="2" id="star2" class="hidden">
+                            <label for="star2" class="text-3xl cursor-pointer text-gray-300 hover:text-yellow-400 transition-colors" onclick="setRating(2)">★</label>
+                            <input type="radio" name="rating" value="1" id="star1" class="hidden">
+                            <label for="star1" class="text-3xl cursor-pointer text-gray-300 hover:text-yellow-400 transition-colors" onclick="setRating(1)">★</label>
+                            <span id="rating-text" class="ml-3 text-sm text-gray-600"></span>
+                        </div>
+                        <span class="error-message">Please select a rating</span>
+                    </div>
+                    
+                    <div class="form-field">
+                        <label for="feedback-message" class="block text-sm font-medium text-gray-700 mb-2">Your Feedback</label>
+                        <textarea 
+                            id="feedback-message" 
+                            required 
+                            rows="5"
+                            placeholder="Share your experience, suggestions, or any feedback..."
+                            class="w-full rounded-lg border-gray-300 shadow-sm p-3 focus:border-primary-blue focus:ring-primary-blue resize-none"
+                        ></textarea>
+                        <span class="error-message">Please enter your feedback</span>
+                    </div>
+                    
+                    <button type="submit" id="submit-feedback-btn" class="w-full btn-primary text-white py-3 rounded-xl text-lg font-bold shadow-lg hover:shadow-xl">
+                        Submit Feedback
+                    </button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- Attraction Details Modal -->
+    <div id="attraction-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen p-4">
+            <div class="modal-content-area bg-white rounded-xl shadow-2xl p-6 md:p-10 w-full max-w-4xl max-h-[95vh] transform transition-all duration-300 scale-95 opacity-0 overflow-y-auto" id="attraction-modal-content">
+                <button onclick="closeAttractionModal()" class="absolute top-4 right-4 text-gray-500 hover:text-gray-800 transition z-10">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+                <div id="modal-details" class="relative">
+                    <!-- Dynamic content will be inserted here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fleet Details Modal -->
+    <div id="fleet-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen p-4">
+            <div class="modal-content-area bg-white rounded-xl shadow-2xl p-6 md:p-10 w-full max-w-4xl max-h-[95vh] transform transition-all duration-300 scale-95 opacity-0 overflow-y-auto" id="fleet-modal-content">
+                <button onclick="closeFleetModal()" class="absolute top-4 right-4 text-gray-500 hover:text-gray-800 transition z-10">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+                <div id="fleet-modal-details" class="relative">
+                    <!-- Dynamic content will be inserted here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- 7. FAQ Section -->
+    <section id="faq" class="py-12 sm:py-16 md:py-20 lg:py-32 bg-main-section max-w-7xl mx-auto mt-4 sm:mt-6 shadow-2xl rounded-xl scroll-mt-20">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-8 sm:mb-12 md:mb-16">
+                <h2 class="text-xs sm:text-sm text-primary-blue font-semibold tracking-wide uppercase">Help Center</h2>
+                <p class="mt-2 text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extrabold text-gray-900">
+                    Frequently Asked Questions
+                </p>
+                <p class="mt-3 sm:mt-4 text-sm sm:text-base md:text-lg text-gray-600 px-4">
+                    Find answers to common questions about our services
+                </p>
+            </div>
+            
+            <div class="space-y-4">
+                <div class="faq-item bg-card-light rounded-xl p-6">
+                    <div class="faq-question" onclick="toggleFAQ(this)">
+                        <span>What is included in the 4-hour package?</span>
+                        <svg class="faq-icon w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </div>
+                    <div class="faq-answer">
+                        The 4-hour package includes the vehicle with driver, fuel, and local travel within the Nilgiris district. It covers approximately 40-50 km. Additional hours or kilometers are charged separately.
+                    </div>
+                </div>
+                
+                <div class="faq-item bg-card-light rounded-xl p-6">
+                    <div class="faq-question" onclick="toggleFAQ(this)">
+                        <span>How do I confirm my booking?</span>
+                        <svg class="faq-icon w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </div>
+                    <div class="faq-answer">
+                        After submitting your booking form, our team will contact you via phone or WhatsApp within 1-2 hours to confirm your booking details, provide a final quote, and collect any additional information needed.
+                    </div>
+                </div>
+                
+                <div class="faq-item bg-card-light rounded-xl p-6">
+                    <div class="faq-question" onclick="toggleFAQ(this)">
+                        <span>Can I modify my booking after confirmation?</span>
+                        <svg class="faq-icon w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </div>
+                    <div class="faq-answer">
+                        Yes, you can modify your booking by contacting us at least 24 hours before your scheduled time. Changes are subject to vehicle availability and may incur additional charges if the new requirements differ significantly.
+                    </div>
+                </div>
+                
+                <div class="faq-item bg-card-light rounded-xl p-6">
+                    <div class="faq-question" onclick="toggleFAQ(this)">
+                        <span>What payment methods do you accept?</span>
+                        <svg class="faq-icon w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </div>
+                    <div class="faq-answer">
+                        We accept cash, UPI (PhonePe, Google Pay, Paytm), and bank transfers. Payment is typically made at the start of the journey or as agreed during booking confirmation.
+                    </div>
+                </div>
+                
+                <div class="faq-item bg-card-light rounded-xl p-6">
+                    <div class="faq-question" onclick="toggleFAQ(this)">
+                        <span>Do you provide driver guides?</span>
+                        <svg class="faq-icon w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </div>
+                    <div class="faq-answer">
+                        Yes! All our drivers are experienced local guides who know the Nilgiris district well. They can provide information about attractions, suggest the best routes, and help you make the most of your visit.
+                    </div>
+                </div>
+                
+                <div class="faq-item bg-card-light rounded-xl p-6">
+                    <div class="faq-question" onclick="toggleFAQ(this)">
+                        <span>What if I need to cancel my booking?</span>
+                        <svg class="faq-icon w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                        </svg>
+                    </div>
+                    <div class="faq-answer">
+                        Cancellations made 24 hours before the scheduled time are free. Cancellations within 24 hours may incur a nominal charge. Please contact us as soon as possible if you need to cancel.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Scroll to Top Button -->
+    <button onclick="scrollToTop()" class="scroll-to-top" aria-label="Scroll to top">
+        ↑
+    </button>
+
+    <footer class="bg-gray-800 text-white py-12 mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-8">
+                <p class="text-2xl font-bold mb-3 text-gradient" style="background-image: linear-gradient(to right, #0066FF, #00FF88, #FFD700); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;">Riaan Travels</p>
+                <p class="text-gray-300 mb-4 text-lg">Your journey through the Nilgiris starts here.</p>
+            </div>
+            <div class="border-t border-gray-700 pt-6 text-center">
+                <p class="text-sm text-gray-400">&copy; 2025 Riaan Travels. All rights reserved.</p>
+                <p class="text-sm text-gray-500 mt-2">Booking requests are confirmed via phone.</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- WhatsApp Floating Button -->
+    <a href="https://wa.me/919876543210?text=Hi! I'm interested in booking a taxi in the Nilgiris." 
+       target="_blank" 
+       class="whatsapp-float" 
+       aria-label="Contact us on WhatsApp"
+       title="Chat with us on WhatsApp">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
+        </svg>
+    </a>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, setLogLevel, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { initApp, setFirebaseDeps } from "./app.js";
+        import { showLocationSuggestions, hideLocationSuggestions, selectLocation, toggleFAQ, showToast, setRating, handleFeedback } from "./utils.js";
+
+        // --- Firebase Setup (MANDATORY) ---
+        // Global variables must be handled carefully. Use local variables for security/best practice.
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        let db;
+        let auth;
+        let userId = 'loading'; // Default state
+        let isAuthReady = false;
+
+        if (firebaseConfig) {
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                setLogLevel('error'); // Keep logs clean unless debugging Firestore
+
+                // Authentication Flow
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        isAuthReady = true;
+                    } else {
+                        try {
+                            // If initialAuthToken is present, sign in with it
+                            if (initialAuthToken) {
+                                await signInWithCustomToken(auth, initialAuthToken);
+                            } else {
+                                // Fallback to anonymous sign-in if no custom token
+                                await signInAnonymously(auth);
+                            }
+                        } catch (error) {
+                            console.error("Firebase Auth Error:", error);
+                            userId = 'anonymous';
+                            isAuthReady = true;
+                        }
+                    }
+                    console.log("Auth initialized. User ID:", userId);
+                    // At this point, Firebase services (auth, db) are ready for use.
+                });
+            } catch (e) {
+                console.error("Failed to initialize Firebase:", e);
+                isAuthReady = true; // Mark as ready but failed
+            }
+        } else {
+             isAuthReady = true; // No config, skipping Firebase
+             console.log("Firebase config not available. Running app without database features.");
+        }
+
+        // Set Firebase dependencies for app.js
+        setFirebaseDeps({ db, isAuthReady, userId, addDoc, collection });
+
+        // Expose utility functions to global scope for inline HTML event handlers
+        window.showLocationSuggestions = showLocationSuggestions;
+        window.hideLocationSuggestions = hideLocationSuggestions;
+        window.selectLocation = selectLocation;
+        window.toggleFAQ = toggleFAQ;
+        window.showToast = showToast;
+        window.setRating = setRating;
+        window.handleFeedback = (event) => handleFeedback(event, db, isAuthReady, userId, addDoc, collection);
+
+        // Initialize app when DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+
+        // Add menu button event listener
+        document.getElementById('menu-button')?.addEventListener('click', toggleMenu);
+    </script>
+</body>
+</html>
